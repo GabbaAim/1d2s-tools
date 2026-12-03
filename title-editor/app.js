@@ -577,7 +577,7 @@
               '<span class="segment-code">MULTI</span>' +
             '</button>' +
           '</div>' +
-          '<p class="field-hint">複数譜面は、指定したすべての譜面で条件を満たすと獲得できます。</p>' +
+          '<p class="field-hint">複数譜面は、指定した数の譜面で条件を満たすと獲得できます。必要達成数で調整できます。</p>' +
         '</div>' +
         (isMulti ? requirementsHtml(title) : singleConditionHtml(title, typeDescription)) +
         '<div class="summary-inline">' +
@@ -733,6 +733,29 @@
       '</div>';
   }
 
+  function requirementCountHtml(title) {
+    const requirements = Array.isArray(title.requirements) ? title.requirements : [];
+    const count = requirements.length;
+    const current = Number.isInteger(title.requiredCount) ? title.requiredCount : 0;
+    let options = '<option value="0"' + (current === 0 ? ' selected' : '') + '>すべて（' + count + '譜面）</option>';
+    for (let value = 1; value <= count; value++) {
+      options += '<option value="' + value + '"' + (current === value ? ' selected' : '') + '>' + value + '譜面</option>';
+    }
+    if (current < 0 || current > count) {
+      options = '<option value="__invalid" selected>' + esc(String(current)) + '（不正な値）</option>' + options;
+    }
+
+    return '' +
+      '<div class="field requirement-count-field">' +
+        '<label for="field-requiredCount">必要達成数</label>' +
+        '<select class="select' + (hasFieldError('requiredCount') ? ' is-invalid' : '') + '" id="field-requiredCount" data-field="requiredCount" aria-describedby="hint-requiredCount error-requiredCount">' +
+          options +
+        '</select>' +
+        '<p class="field-hint" id="hint-requiredCount">指定した数の譜面で条件を満たすと獲得します。「すべて」は全譜面達成が条件です。</p>' +
+        '<div class="field-error" id="error-requiredCount">' + fieldErrorHtml('requiredCount') + '</div>' +
+      '</div>';
+  }
+
   function requirementsHtml(title) {
     const requirements = Array.isArray(title.requirements) ? title.requirements : [];
     const rows = requirements.length
@@ -742,10 +765,11 @@
       : '<div class="condition-empty">対象譜面がありません。「譜面を追加」から追加してください。</div>';
 
     return '' +
+      requirementCountHtml(title) +
       '<div class="requirement-list" id="requirements-list">' + rows + '</div>' +
       '<div class="field-error" id="error-requirements">' + fieldErrorHtml('requirements', { requirementIndex: null }) + '</div>' +
       '<button type="button" class="btn btn-ghost btn-sm requirement-add" data-action="add-requirement">' + icon('plus', true) + '譜面を追加</button>' +
-      '<p class="condition-note">指定した譜面をすべて満たすと獲得します。各譜面の条件は個別に判定されます。</p>';
+      '<p class="condition-note">各譜面の条件は個別に判定されます。</p>';
   }
 
   function singleConditionHtml(title, typeDescription) {
@@ -1120,7 +1144,7 @@
   }
 
   function refreshFieldErrors() {
-    const fields = ['id', 'title', 'plateId', 'description', 'songPath', 'type', 'difficulty'];
+    const fields = ['id', 'title', 'plateId', 'description', 'songPath', 'type', 'difficulty', 'requiredCount'];
     const controlIds = {
       id: 'field-id',
       title: 'field-title',
@@ -1129,6 +1153,7 @@
       songPath: 'field-songPath',
       type: 'field-type',
       difficulty: 'field-difficulty',
+      requiredCount: 'field-requiredCount',
     };
     fields.forEach(function (field) {
       const error = document.getElementById('error-' + field);
@@ -1299,6 +1324,7 @@
           };
         })
         : [],
+      requiredCount: raw && Number.isInteger(raw.requiredCount) ? raw.requiredCount : 0,
     });
   }
 
@@ -1431,6 +1457,7 @@
             };
           })
           : [],
+        requiredCount: Number.isInteger(title.requiredCount) ? title.requiredCount : 0,
       });
     });
     state.selectedUid = options && options.selectedUid && state.titles.some(function (title) { return title._uid === options.selectedUid; })
@@ -1904,6 +1931,17 @@
       return;
     }
 
+    if (target.dataset && target.dataset.field === 'requiredCount') {
+      if (target.value === '__invalid') return;
+      const title = selectedTitle();
+      if (!title) return;
+      pushUndo(makeSnapshot());
+      editSnapshot = null;
+      title.requiredCount = Number(target.value);
+      refreshAfterEdit();
+      return;
+    }
+
     if (target.dataset && target.dataset.field === 'difficulty') {
       if (target.value === '__invalid') return;
       const title = selectedTitle();
@@ -2123,6 +2161,7 @@
           };
         })
         : [],
+      requiredCount: Number.isInteger(title.requiredCount) ? title.requiredCount : 0,
     });
     copy.descriptionAuto = title.descriptionAuto !== false;
     if (copy.descriptionAuto) copy.description = C.buildDescription(copy, state.songTitle);
@@ -2439,6 +2478,7 @@
         description: 'field-description',
         songPath: 'field-songPath',
         difficulty: 'field-difficulty',
+        requiredCount: 'field-requiredCount',
       };
       const element = document.getElementById(idMap[issue.field] || '');
       if (element) {

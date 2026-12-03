@@ -194,6 +194,7 @@
       difficulty: -1,
       conditions: [],
       requirements: [],
+      requiredCount: 0,
     };
     return Object.assign(base, overrides || {});
   }
@@ -571,13 +572,19 @@
     return song + 'を' + difficultyPart + option + type;
   }
 
-  function buildMultiDescription(title) {    const requirements = Array.isArray(title && title.requirements) ? title.requirements : [];
+  function buildMultiDescription(title) {
+    const requirements = Array.isArray(title && title.requirements) ? title.requirements : [];
     if (requirements.length === 0) {
       return '対象譜面の条件を満たす';
     }
 
     const count = requirements.length;
     const countLabel = count === 1 ? '対象譜面' : '対象' + count + '譜面';
+    const configuredRequired = title && Number.isInteger(title.requiredCount) ? title.requiredCount : 0;
+    const required = configuredRequired > 0 ? Math.min(configuredRequired, count) : count;
+    const isPartial = required < count;
+    const requiredLabel = required === 1 ? 'いずれか1譜面' : required + '譜面';
+
     const typeLabels = requirements.map(function (requirement) {
       const meta = TYPE_META[requirement && requirement.type];
       return meta ? meta.label : String(requirement && requirement.type || 'プレイ');
@@ -592,7 +599,13 @@
       difficulties.every(function (difficulty) { return difficulty === difficulties[0]; });
 
     let sentence;
-    if (uniqueTypes.length === 1) {
+    if (isPartial) {
+      if (uniqueTypes.length === 1) {
+        sentence = countLabel + 'のうち' + requiredLabel + 'を' + typeLabels[0];
+      } else {
+        sentence = countLabel + 'のうち' + requiredLabel + 'で条件を満たす';
+      }
+    } else if (uniqueTypes.length === 1) {
       sentence = countLabel + 'を' + (count > 1 ? 'すべて' : '') + typeLabels[0];
     } else {
       sentence = countLabel + 'で、' + typeLabels.join('・') + 'の条件をそれぞれ満たす';
@@ -654,13 +667,16 @@
     if (isMulti) {
       result.Condition = {
         Type: 'Multi',
-        Requirements: (title.requirements || []).map((requirement) => ({
-          SongPath: String(requirement.songPath || ''),
-          Difficulty: requirement.difficulty,
-          Type: requirement.type,
-          OptionConditions: (requirement.conditions || []).map((value) => String(value)),
-        })),
       };
+      if (title.requiredCount > 0) {
+        result.Condition.RequiredCount = title.requiredCount;
+      }
+      result.Condition.Requirements = (title.requirements || []).map((requirement) => ({
+        SongPath: String(requirement.songPath || ''),
+        Difficulty: requirement.difficulty,
+        Type: requirement.type,
+        OptionConditions: (requirement.conditions || []).map((value) => String(value)),
+      }));
       return result;
     }
 
@@ -854,6 +870,14 @@
         const requirements = title && Array.isArray(title.requirements) ? title.requirements : [];
         if (requirements.length === 0) {
           add('error', 'V-120', index, 'requirements', '複数譜面条件には 1 件以上の譜面を指定してください。');
+        }
+
+        const requiredCount = title && title.requiredCount != null ? title.requiredCount : 0;
+        if (typeof requiredCount !== 'number' || !Number.isFinite(requiredCount) ||
+            !Number.isInteger(requiredCount) || requiredCount < 0) {
+          add('error', 'V-131', index, 'requiredCount', '必要達成数は 0 以上の整数で指定してください。');
+        } else if (requiredCount > requirements.length) {
+          add('error', 'V-132', index, 'requiredCount', '必要達成数は対象譜面数（' + requirements.length + '）以下にしてください。');
         }
 
         const seenRequirements = new Set();
@@ -1055,6 +1079,7 @@
       let optionConditions = [];
       let mode = 'single';
       let requirements = [];
+      let requiredCount = 0;
 
       if (!conditionField.found || conditionField.value === undefined) {
         note('warning', 'V-105', 'Condition がありません。既定値（Play／全難易度）で補完しました。');
@@ -1069,7 +1094,7 @@
         const condition = conditionField.value;
         checkUnknownKeys(
           condition,
-          ['Type', 'Difficulty', 'SongPath', 'OptionConditions', 'Match', 'Requirements'],
+          ['Type', 'Difficulty', 'SongPath', 'OptionConditions', 'Match', 'RequiredCount', 'Requirements'],
           (index + 1) + ' 件目の Condition');
 
         const typeField = readKey(condition, 'Type');
@@ -1112,6 +1137,22 @@
             };
           } else {
             songPath = songPathField.value;
+          }
+        }
+
+        const requiredCountField = readKey(condition, 'RequiredCount');
+        if (requiredCountField.found && requiredCountField.value !== undefined) {
+          if (requiredCountField.value === null) {
+            note('warning', 'V-119', 'RequiredCount に null は指定できません。0（すべて）として扱います。');
+          } else if (typeof requiredCountField.value !== 'number' ||
+                     !Number.isFinite(requiredCountField.value) ||
+                     !Number.isInteger(requiredCountField.value)) {
+            return {
+              ok: false,
+              error: { code: 'V-119', message: (index + 1) + ' 件目: Condition.RequiredCount は整数で指定してください。' },
+            };
+          } else {
+            requiredCount = requiredCountField.value;
           }
         }
 
@@ -1251,6 +1292,7 @@
         difficulty,
         conditions: optionConditions,
         requirements,
+        requiredCount,
       }));
     }
 

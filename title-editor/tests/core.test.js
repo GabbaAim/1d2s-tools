@@ -159,6 +159,76 @@ test('Multi conditions parse and round-trip all chart requirements', () => {
   assert.equal(reparsed[0].Condition.Requirements[1].Difficulty, 4);
 });
 
+test('Multi RequiredCount is parsed and written when set', () => {
+  const source = `[
+    {
+      "Id": "multi_required",
+      "Title": "3曲中2曲",
+      "Condition": {
+        "Type": "Multi",
+        "RequiredCount": 2,
+        "Requirements": [
+          { "SongPath": "PackA/song1/song.tja", "Difficulty": 3, "Type": "Clear", "OptionConditions": [] },
+          { "SongPath": "PackA/song2/song.tja", "Difficulty": 3, "Type": "Clear", "OptionConditions": [] },
+          { "SongPath": "PackA/song3/song.tja", "Difficulty": 3, "Type": "Clear", "OptionConditions": [] }
+        ]
+      }
+    }
+  ]`;
+
+  const result = C.parseTitleJson(source);
+  assert.equal(result.ok, true);
+  assert.equal(result.titles[0].requiredCount, 2);
+
+  const output = C.serializeTitles(result.titles);
+  const reparsed = JSON.parse(output);
+  assert.deepEqual(Object.keys(reparsed[0].Condition), ['Type', 'RequiredCount', 'Requirements']);
+  assert.equal(reparsed[0].Condition.RequiredCount, 2);
+
+  const validation = C.validateAll(result.titles);
+  assert.equal(validation.counts.errors, 0);
+});
+
+test('Multi RequiredCount cannot exceed the requirement count', () => {
+  const title = C.createTitle({
+    id: 'multi_required_bad',
+    title: 'BAD',
+    mode: 'multi',
+    requiredCount: 4,
+    requirements: [
+      { songPath: 'PackA/song1/song.tja', difficulty: 3, type: 'Clear', conditions: [] },
+      { songPath: 'PackA/song2/song.tja', difficulty: 3, type: 'Clear', conditions: [] },
+      { songPath: 'PackA/song3/song.tja', difficulty: 3, type: 'Clear', conditions: [] },
+    ],
+  });
+  const result = C.validateAll([title]);
+  assert.ok(result.issues.some((issue) => issue.code === 'V-132'));
+});
+
+test('Multi RequiredCount supports arbitrary N of M', () => {
+  const requirements = Array.from({ length: 5 }, (_, index) => ({
+    songPath: 'PackA/song' + (index + 1) + '/song.tja',
+    difficulty: 4,
+    type: 'Clear',
+    conditions: [],
+  }));
+  const title = C.createTitle({
+    id: 'five_of_three',
+    title: '5曲中3曲',
+    mode: 'multi',
+    requiredCount: 3,
+    requirements,
+  });
+
+  const validation = C.validateAll([title]);
+  assert.equal(validation.counts.errors, 0);
+  assert.equal(C.toJsonObject(title).Condition.RequiredCount, 3);
+  assert.equal(
+    C.buildDescription(title, ''),
+    '対象5譜面のうち3譜面をクリア（おに裏）'
+  );
+});
+
 test('Multi validation rejects missing chart paths and invalid difficulties', () => {
   const titles = [
     C.createTitle({
@@ -255,6 +325,42 @@ test('builds the Description sentence from song, difficulty, options and type', 
       ],
     }, '無視される曲名'),
     '対象3譜面をすべてクリア（おに裏）'
+  );
+  assert.equal(
+    C.buildDescription({
+      mode: 'multi',
+      requiredCount: 2,
+      requirements: [
+        { difficulty: 4, type: 'Clear', conditions: [] },
+        { difficulty: 4, type: 'Clear', conditions: [] },
+        { difficulty: 4, type: 'Clear', conditions: [] },
+      ],
+    }, ''),
+    '対象3譜面のうち2譜面をクリア（おに裏）'
+  );
+  assert.equal(
+    C.buildDescription({
+      mode: 'multi',
+      requiredCount: 2,
+      requirements: [
+        { difficulty: 4, type: 'Play', conditions: [] },
+        { difficulty: 4, type: 'Clear', conditions: [] },
+        { difficulty: 4, type: 'Clear', conditions: [] },
+      ],
+    }, ''),
+    '対象3譜面のうち2譜面で条件を満たす（おに裏）'
+  );
+  assert.equal(
+    C.buildDescription({
+      mode: 'multi',
+      requiredCount: 1,
+      requirements: [
+        { difficulty: 4, type: 'Clear', conditions: [] },
+        { difficulty: 4, type: 'Clear', conditions: [] },
+        { difficulty: 4, type: 'Clear', conditions: [] },
+      ],
+    }, ''),
+    '対象3譜面のうちいずれか1譜面をクリア（おに裏）'
   );
   assert.equal(
     C.buildDescription({
